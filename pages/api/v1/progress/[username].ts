@@ -14,22 +14,36 @@ async function getWatchlistMovieLinks(username: string): Promise<string[]> {
 		while (page <= MAX_PAGES && check) {
 			console.log(`Processing page ${page}...`)
 			try {
-				const url = `${process.env.NEXT_PUBLIC_BASE_URL}/${username}/watchlist/page/${page}`
+				// the trailing slash matters: without it Letterboxd answers 403
+				const url = `${process.env.NEXT_PUBLIC_BASE_URL}/${username}/watchlist/page/${page}/`
 				const response = await axios.get(url)
 				const $ = cheerio.load(response.data)
 
-				const posters = $('li.poster-container div[data-target-link]')
+				// Letterboxd renamed `li.poster-container` to `li.griditem`; support both
+				const posters = $(
+					'li.griditem [data-item-link], li.griditem [data-target-link], li.poster-container [data-target-link]'
+				)
 				const postersList = Array.from(posters)
 				if (postersList.length === 0) check = false
 				else {
 					postersList.forEach((el) => {
-						const link = $(el).attr('data-target-link')
+						const link =
+							$(el).attr('data-item-link') || $(el).attr('data-target-link')
 						if (link) {
 							pageLinks.push(link)
 						}
 					})
 				}
-			} catch (error) {
+			} catch (error: any) {
+				const status = error.response?.status
+				console.error(
+					`Failed to fetch watchlist page ${page}: ${status ?? ''} ${error.message}`
+				)
+				if (status === 403) {
+					console.error(
+						'Letterboxd refused the request (Cloudflare challenge). Check the URL format, e.g. the trailing slash.'
+					)
+				}
 				check = false
 			}
 			page++
